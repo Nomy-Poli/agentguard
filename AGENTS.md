@@ -14,7 +14,7 @@ actions, prompt-injection detection, and an audit log.
 - `packages/sdk-core/` TypeScript – headless chat client/state (no UI)
 - `packages/sdk-react/` TypeScript – React hooks over sdk-core
 - `packages/widget/`   TypeScript – embeddable Web Component (one `<script>` tag)
-- `apps/admin/`        React + Vite – approvals, audit log, AI insights
+- `apps/admin/`        React + Vite – approvals, audit log, AI insights (Stretch, see ADR-014)
 - `apps/demo-hosts/`   Two host sites that embed the widget
 - `e2e/`               Playwright tests
 - `infra/`             Docker + AWS CDK (TypeScript)
