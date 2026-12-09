@@ -6,25 +6,32 @@ Phase 0 – Repo scaffolding (architecture approved, scaffolding not started)
 ## Done
 - AGENTS.md, CLAUDE.md, subagents, settings, verify script.
 - Kickoff: `docs/ARCHITECTURE.md` (components, SSE contract, Guard policy, audit, ERP model,
-  MCP tools, phases 0–7), ADR-001…013 in `docs/DECISIONS.md`.
-- Decisions confirmed: every refund needs manager approval + 5,000 ILS hard cap + four-eyes;
-  demo JWT auth; ephemeral SQLite on AWS; SSE stays open during approval waits.
-- Gatekeeper review applied: rule-id table, single-task pinning on AWS, demo-identity caveat.
-- Confirmed: a fourth demo persona, `noa.manager`, so four-eyes works for manager-requested refunds
-  (maya ↔ noa approve each other).
+  MCP tools, phases 0–7), ADR-001…014 in `docs/DECISIONS.md`.
+
+## Decisions (all confirmed by the developer)
+- Every refund needs manager approval; above 5,000 ILS is denied outright; four-eyes.
+- Demo JWT auth for 4 fixed personas: vera.viewer, sam.support, maya.manager, noa.manager
+  (two managers, so a manager's own refund can be approved by the other one).
+- AWS: ephemeral SQLite, one task per service; data resets on deploy or restart.
+- The SSE stream stays open with heartbeats during approval waits.
+- Live demo LLM: OpenAI with a rate limit + daily cap; falls back to the fake provider with a banner.
+- Gemini provider: Phase 7.
+- Admin live updates: SSE, with polling as a fallback.
+- ECS Express Mode: spike after Phase 3; fall back to Fargate + ALB if it doesn't fit.
+- Widget: English UI; Hebrew data renders correctly; no full RTL.
+- Conversation memory: last 20 messages, no summarization.
+- **MVP first (ADR-014).** Stretch, built only after the Phase 6 E2E flow passes:
+  audit hash chain + `/v1/audit/verify`, SSE replay with `Last-Event-ID`,
+  AI insights page, CI type-drift check. See ARCHITECTURE.md §7.2.
 
 ## Next
 - Phase 0, step 1: propose a scaffolding plan (pnpm workspace, uv project per app, ruff/mypy/pytest,
-  ESLint/Vitest, `.env.example`, CI workflow).
-- Extend `scripts/verify.sh` with mypy, `ruff format --check` and `pnpm -r lint`.
-- README note: the Stop hook needs Git Bash on PATH on Windows.
+  ESLint/Vitest, `.env.example`, CI workflow) and wait for approval.
 - Environment: `python` is not on PATH on this machine (only the Microsoft Store alias). Install
   `uv` and use `uv python install 3.12` as the first Phase 0 step.
+- Extend `scripts/verify.sh` with mypy, `ruff format --check` and `pnpm -r lint`.
+  Today it passes trivially because no projects exist yet.
+- README note: the Stop hook needs Git Bash on PATH on Windows.
 
-## Open questions (recommended default applies until answered)
-- Live demo LLM: OpenAI with a rate limit and daily cap, falling back to the fake provider with a banner?
-- Gemini adapter: AGENTS.md says "Gemini second". Which phase: Phase 2 alongside OpenAI, or Phase 7?
-- Admin live updates via SSE (polling as fallback)?
-- ECS Express Mode: spike after Phase 3; fall back to Fargate + ALB if it doesn't fit?
-- Widget UI: English; Hebrew data displays correctly; no full RTL?
-- Conversation memory: last 20 messages, no summarization?
+## Open questions
+- (none)

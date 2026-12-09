@@ -2,6 +2,9 @@
 
 > Status: v1 (Phase 0). The contracts in this file are the source of truth.
 > Code must match them. Any change here needs an ADR in `docs/DECISIONS.md`.
+>
+> **Stretch** marks an item that is built only after the MVP works end to end (ADR-014).
+> The full list is in section 7.2.
 
 ## 1. Overview
 
@@ -17,8 +20,8 @@ writes an append-only audit log.
 2. **The server injects identity and idempotency.** The LLM never chooses `requested_by`,
    `approved_by`, `approval_id` or `idempotency_key`. Those fields are not in the tool schema
    the LLM sees (ADR-006).
-3. **Each run is a durable state machine.** The SSE stream is a *view* over persisted run
-   events, so reconnects and long approval waits are safe.
+3. **Each run is a durable state machine.** Run state and events are persisted, so the run
+   does not depend on the HTTP connection, and long approval waits are safe.
 4. **Default deny.** An unknown tool, unknown role, invalid arguments or a policy load error
    all lead to deny.
 5. **Deterministic tests.** A scripted fake LLM drives the unit, integration and E2E tests.
@@ -29,10 +32,10 @@ writes an append-only audit log.
 |---|---|---|
 | `packages/widget` | TS Web Component | `<agentguard-chat>` element. Renders chat, tool cards and the approval-pending state |
 | `packages/sdk-react` | TS + React | `useAgentChat()` hook over sdk-core |
-| `packages/sdk-core` | TS, no UI deps | HTTP client, fetch-based SSE parser, reconnect with `Last-Event-ID`, chat state reducer |
+| `packages/sdk-core` | TS, no UI deps | HTTP client, fetch-based SSE parser, reconnect (snapshot re-sync in MVP; `Last-Event-ID` replay is Stretch), chat state reducer |
 | `apps/agent-api` | FastAPI | Auth, runs, tool-calling loop, LLM provider interface, **Guard**, approvals, audit, SSE |
 | `apps/mcp-erp` | FastMCP + SQLModel | MCP server exposing 5 ERP tools over a mock Priority-style SQLite DB |
-| `apps/admin` | React + Vite | Pending approvals (live), audit log viewer, AI insights |
+| `apps/admin` | React + Vite | Pending approvals (live), audit log viewer, AI insights (Stretch) |
 | `apps/demo-hosts` | Static HTML | Two host sites that embed the widget with one `<script>` tag |
 
 ```mermaid
@@ -157,14 +160,13 @@ Every Guard decision, approval transition and tool execution writes an audit eve
 `LLMProvider` is a `Protocol`: `stream(messages, tools) -> AsyncIterator[LLMChunk]`, where
 `LLMChunk = TextDelta | ToolCallRequest | Finish(usage)`.
 
-Implementations: `OpenAIProvider` (Phase 2), `GeminiProvider` (second provider; its phase is an
-open question in `PROGRESS.md`) and `FakeProvider`.
+Implementations: `OpenAIProvider` (Phase 2), `FakeProvider` (Phase 2) and `GeminiProvider` (Phase 7).
 The fake provider runs scripted YAML that matches the user's text and returns a fixed sequence
 of tool calls and text. Selection is by `LLM_PROVIDER=openai|gemini|fake`. The model and key
 come from env only (`LLM_MODEL`, `OPENAI_API_KEY`).
 
 Conversation memory is persisted in `agent.db`. The last 20 messages are sent to the LLM, with
-no summarization. *(Provisional: this is an open question in `PROGRESS.md`.)*
+no summarization.
 
 ### 1.5 Trust boundaries
 
@@ -200,11 +202,20 @@ The README must say this.
 
 - Heartbeat: a `: ping` comment every 15 s, so proxies and CloudFront don't close idle streams.
   The stream stays open while a run waits for approval.
-- **Reconnect (ADR-003).** Every event is persisted in `run_events` with a per-run,
-  monotonic `seq`. The SSE `id:` equals `seq`. On reconnect, the client sends
-  `Last-Event-ID: <seq>` (or `?after_seq=`). The server replays events with `seq > N`, then
-  streams live. The stream closes after `done`. A client that reconnects after `done` gets the
-  replay and then `done`.
+- **Reconnect, MVP.** Every event is persisted in `run_events` with a per-run, monotonic `seq`
+  (the SSE `id:` equals `seq`). If the stream drops, sdk-core re-syncs in this order, so no
+  event can fall into a gap:
+  1. Reopen `GET /v1/runs/{run_id}/events` and **buffer** the live events without applying them.
+  2. Call `GET /v1/runs/{run_id}` for a snapshot: status, messages so far (including partial
+     assistant text), pending approval if any, and `last_seq`.
+  3. Apply the snapshot, then apply only the buffered and new events with `seq > last_seq`.
+
+  If the run is already terminal when the stream is reopened, the server sends `done` at once
+  and closes the stream. Within a run, `seq` is the dedupe key. The stream closes after `done`.
+- **Reconnect, Stretch (ADR-003).** The client sends `Last-Event-ID: <seq>` (or `?after_seq=`),
+  and the server replays the events with `seq > N`, then streams live. A client that reconnects
+  after `done` gets the replay and then `done`. Because `seq` is already persisted in the MVP,
+  this is an additive change.
 
 ### 2.2 Common envelope
 
@@ -225,14 +236,16 @@ The README must say this.
 |---|---|---|
 | `v` | int | Contract version. Additive changes do not bump it |
 | `type` | enum | One of the 7 types below |
-| `event_id` | string (prefixed ULID) | Globally unique. The client dedupes on it |
+| `event_id` | string (prefixed ULID) | Globally unique id, for logs and correlation (dedupe within a run uses `seq`) |
 | `conversation_id`, `run_id` | string | |
 | `seq` | int ≥ 1 | Per run, no gaps. Equal to the SSE `id` |
 | `ts` | RFC 3339 UTC | Server clock |
 | `data` | object | Type-specific payload, discriminated by `type` |
 
 The Pydantic models in `agent-api` are the source of truth. The TS types in `sdk-core` are
-generated from their JSON Schema, and a CI check fails if they drift apart (ADR-007).
+generated from their JSON Schema by a script (ADR-007). A CI check that fails when the two
+drift apart is **Stretch**. Until then, regenerating the types is a manual step listed in the
+PR checklist.
 
 ### 2.3 Event types (`data` payloads)
 
@@ -350,8 +363,8 @@ All endpoints use JSON. Errors use RFC 9457 `application/problem+json` with `typ
 | `POST /v1/conversations` | any | Returns `{conversation_id}` |
 | `GET /v1/conversations/{id}/messages` | owner | Message history |
 | `POST /v1/conversations/{id}/runs` `{message, client_message_id}` | owner | Returns `202 {run_id, events_url}`. `client_message_id` dedupes double submits |
-| `GET /v1/runs/{run_id}/events` | owner, manager | SSE stream with replay (`Last-Event-ID` or `after_seq`) |
-| `GET /v1/runs/{run_id}` | owner, manager | Status snapshot |
+| `GET /v1/runs/{run_id}/events` | owner, manager | SSE stream of live events. Replay via `Last-Event-ID` / `after_seq` is Stretch |
+| `GET /v1/runs/{run_id}` | owner, manager | Snapshot with `last_seq`, used by the client to re-sync after a reconnect |
 | `POST /v1/runs/{run_id}/cancel` | owner | Cancel a running or waiting run |
 | `GET /v1/approvals?status=pending&cursor=` | manager | List approvals |
 | `GET /v1/approvals/{id}` | manager | Detail: args, requester, run context |
@@ -359,8 +372,8 @@ All endpoints use JSON. Errors use RFC 9457 `application/problem+json` with `typ
 | `POST /v1/approvals/{id}/reject` `{reason}` | manager | |
 | `GET /v1/approvals/events` | manager | Admin SSE (section 2.5) |
 | `GET /v1/audit?run_id=&actor_id=&event_type=&decision=&from=&to=&cursor=&limit=` | manager | Paginated audit query |
-| `GET /v1/audit/verify` | manager | Recomputes the hash chain. Returns `{ok, checked, first_bad_seq}` |
-| `GET /v1/insights/summary?from=&to=` | manager | Phase 6: aggregates plus an LLM-written summary |
+| `GET /v1/audit/verify` | manager | **Stretch.** Recomputes the hash chain. Returns `{ok, checked, first_bad_seq}` |
+| `GET /v1/insights/summary?from=&to=` | manager | **Stretch.** Aggregates plus an LLM-written summary |
 | `GET /healthz`, `GET /readyz` | public | Liveness. Readiness checks the DB and that MCP is reachable |
 
 ### 2.5 Admin approvals stream
@@ -529,7 +542,7 @@ The audit log is the `audit_events` table in `agent.db`.
 
 | Column | Type | Notes |
 |---|---|---|
-| `seq` | INTEGER PK AUTOINCREMENT | Global order. The hash chain uses it |
+| `seq` | INTEGER PK AUTOINCREMENT | Global order (the Stretch hash chain uses it) |
 | `event_id` | TEXT UNIQUE | ULID |
 | `ts` | TEXT (RFC 3339 UTC) | |
 | `event_type` | TEXT | See the list below |
@@ -543,8 +556,8 @@ The audit log is the `audit_events` table in `agent.db`.
 | `policy_version` | TEXT | SHA-256 of policy.yaml |
 | `payload` | TEXT (JSON) | Redacted args and results, injection matches with scores, latency |
 | `request_id` | TEXT | From middleware. Links to the CloudWatch logs |
-| `prev_hash` | TEXT | Hash of the previous row (`"GENESIS"` for the first row) |
-| `hash` | TEXT | `sha256(prev_hash ‖ canonical_json(row without hash))` |
+| `prev_hash` | TEXT | **Stretch.** Hash of the previous row (`"GENESIS"` for the first row) |
+| `hash` | TEXT | **Stretch.** `sha256(prev_hash ‖ canonical_json(row without hash))` |
 
 **Event types:**
 - runs: `run.started`, `run.completed`, `run.blocked`, `run.failed`, `run.expired`, `run.cancelled`
@@ -561,12 +574,16 @@ The audit log is the `audit_events` table in `agent.db`.
 - Injection payloads are stored only as matched rule ids plus a 200-character snippet, which
   is enough for forensics.
 
-**Append-only:**
+**Append-only (MVP):**
 - The repository layer exposes only `append()` and `query()`.
-- SQLite triggers on `audit_events` abort any `UPDATE` or `DELETE` (`RAISE(ABORT)`).
+- SQLite triggers on `audit_events` abort any `UPDATE` or `DELETE` (`RAISE(ABORT)`). A test
+  checks that an update fails.
+
+**Tamper evidence (Stretch):**
+- The `prev_hash` and `hash` columns are added, and rows are chained.
+- Writes go through one async lock, so `prev_hash` is always consistent.
 - The hash chain can be verified with `GET /v1/audit/verify`. A test tampers with a row and
   expects the endpoint to detect it.
-- Writes go through one async lock, so `prev_hash` is always consistent.
 
 ---
 
@@ -756,24 +773,35 @@ The order below changes the original outline in four places:
 |---|---|---|
 | **0 – Scaffolding** | pnpm workspace, one uv project per Python app, ruff/mypy/pytest, ESLint/Vitest, `.env.example`, `.gitignore`, CI workflow, `verify.sh` extended (mypy, `ruff format --check`, lint) | `bash scripts/verify.sh` prints `✔ Verification passed` (and actually runs the checks, now that projects exist). `uv run mypy .` is clean in each app. `pnpm -r build`, `pnpm -r test`, `pnpm -r lint` and `pnpm -r typecheck` all pass. `git ls-files \| grep -i "\.env$"` prints nothing. CI is green on a PR (push only with approval) |
 | **1 – Mock ERP + MCP** | SQLModel tables, deterministic seed, 5 FastMCP tools, error shapes, idempotent refund | `uv run pytest` in mcp-erp passes, with at least one test per tool and per error code. Seeding twice with the same `--today` gives an identical DB hash. In the concurrent double-refund test, exactly one refund succeeds. An over-refund returns `REFUND_EXCEEDS_REFUNDABLE`. A pytest opens an MCP client session and asserts that `list_tools` returns exactly the 5 tools (MCP Inspector for manual checks) |
-| **2 – Agent loop + SSE** | FastAPI app, LLMProvider (Fake + OpenAI), MCP client, run orchestrator, `run_events` persistence, SSE with replay, Guard stub, docker compose for 2 services | A fake-LLM integration test asserts the exact event sequence `tool_call → tool_result → token… → done` for `SO26000101`. A reconnect with `Last-Event-ID: 3` receives only seq ≥ 4. `curl -N` shows a live stream. The stub denies `issue_refund`. After `docker compose up`, `/readyz` returns 200 |
-| **3 – Guard + approvals + audit** | `policy.yaml` + Pydantic, evaluation order, injection scanner, taint, approvals API, hash-chained audit | Table-driven tests cover the full matrix (3 roles × 5 tools). An injection corpus test uses at least 20 attack phrases and 20 benign ones, with documented thresholds. The `SO26000105` scenario produces `guard_blocked(action=quarantine)`, and the refund is denied. The approve flow `approval_required → approve → tool_result(ok)` passes. Self-approval returns 403; a second approval returns 409. A tampered audit row makes `/v1/audit/verify` report `first_bad_seq` |
-| **4 – sdk-core + sdk-react** | Typed client, generated event types, fetch-SSE parser, reconnect with backoff, reducer, `useAgentChat` | Vitest: the parser handles split chunks, comments and multi-line data. Reconnect sends `Last-Event-ID` and dedupes by `event_id`. There is a reducer snapshot for each event type. The type-drift check fails if the Pydantic schema changes without regenerating the types |
+| **2 – Agent loop + SSE** | FastAPI app, LLMProvider (Fake + OpenAI), MCP client, run orchestrator, `run_events` persistence, live SSE + run snapshot, Guard stub, docker compose for 2 services | A fake-LLM integration test asserts the exact event sequence `tool_call → tool_result → token… → done` for `SO26000101`. `GET /v1/runs/{id}` returns a snapshot that matches the events sent. `curl -N` shows a live stream. The stub denies `issue_refund`. After `docker compose up`, `/readyz` returns 200 |
+| **3 – Guard + approvals + audit** | `policy.yaml` + Pydantic, evaluation order, injection scanner, taint, approvals API, append-only audit | Table-driven tests cover the full matrix (3 roles × 5 tools). An injection corpus test uses at least 20 attack phrases and 20 benign ones, with documented thresholds. The `SO26000105` scenario produces `guard_blocked(action=quarantine)`, and the refund is denied. The approve flow `approval_required → approve → tool_result(ok)` passes. Self-approval returns 403; a second approval returns 409. An `UPDATE` on `audit_events` fails |
+| **4 – sdk-core + sdk-react** | Typed client, event types generated by a script, fetch-SSE parser, reconnect with snapshot re-sync and backoff, reducer, `useAgentChat` | Vitest: the parser handles split chunks, comments and multi-line data. After a dropped stream, the client reopens the stream, loads the snapshot, and applies only events with `seq > last_seq`. A test emits an event between the reopen and the snapshot, and asserts that it is applied exactly once. Reopening the stream for a finished run returns `done` at once. There is a reducer snapshot for each event type |
 | **5 – Widget + demo hosts** | `<agentguard-chat>` Web Component (Shadow DOM), single-script bundle, two host sites | The bundle loads from one `<script>`. CI enforces a size budget (under 60 KB gzip). Playwright (fake LLM): both hosts complete the late-order chat, and the approval-pending card appears. Host CSS does not leak into the widget |
-| **6 – Admin + AI insights** | Approvals inbox (live via admin SSE), audit viewer with filters, insights page | Playwright with two browser contexts: support requests a refund in the widget, the manager approves in admin, and the widget shows the result. Audit filters return the expected rows. Insights come from deterministic aggregates (tested), with the LLM summary added on top (fake in tests) |
-| **7 – Ship** | Dockerfiles, final compose file, CDK stacks (ECR, ECS Express Mode services, S3 + CloudFront, Secrets Manager, CloudWatch, GitHub OIDC role), README + GIF | `docker compose up --build`, then the full E2E suite passes locally. `npx cdk synth` passes, with cdk-nag or assertion tests for least privilege. Deploy only after explicit approval. A smoke test passes against the live URL. Every README claim links to a test (checklist in the README) |
+| **6 – Admin** | Approvals inbox (live via admin SSE, polling as fallback), audit viewer with filters | Playwright with two browser contexts: support requests a refund in the widget, the manager approves in admin, and the widget shows the result. Audit filters return the expected rows. **This E2E flow passing = MVP works end to end** |
+| **7 – Ship** | Dockerfiles, final compose file, CDK stacks (ECR, ECS Express Mode services, S3 + CloudFront, Secrets Manager, CloudWatch, GitHub OIDC role), `GeminiProvider`, README + GIF | `docker compose up --build`, then the full E2E suite passes locally. `npx cdk synth` passes, with cdk-nag or assertion tests for least privilege. Deploy only after explicit approval. A smoke test passes against the live URL. `GeminiProvider` passes the same provider contract tests as OpenAI. Every README claim links to a test (checklist in the README) |
 
 ### 7.1 Deployment notes
 
 - On AWS, each service uses SQLite on ephemeral task storage. **Each service is pinned to exactly
-  one task** (min = max = desired = 1, autoscaling off). The in-process event bus, the audit lock
-  and SQLite all assume a single instance (ADR-004, ADR-008). The ERP is reseeded on startup, so
+  one task** (min = max = desired = 1, autoscaling off). The in-process event bus and SQLite assume a single instance (ADR-004, ADR-008). The ERP is reseeded on startup, so
   all data, including the audit log, resets on every deploy *or task restart*. The README says this.
 - If the ECS Express Mode spike shows it is a poor fit (for example, it cannot be pinned to one
   task), fall back to ECS Fargate + ALB with standard CDK constructs (never App Runner), and
   record the change in an ADR.
 
-*Provisional (open questions in `PROGRESS.md`):*
 - Live demo LLM: OpenAI, with per-IP rate limits and a daily request cap. When the cap is
   reached, the demo switches to the fake provider and shows a visible banner.
 - Widget UI language: English. Hebrew data renders correctly. Full RTL support is out of scope.
+
+### 7.2 Stretch (after the MVP works end to end)
+
+These items are designed above, but they are built only after the Phase 6 E2E flow passes
+(ADR-014). The README lists only what is built. Each item stays out of the README until it is
+implemented and tested.
+
+| Item | Sections | Acceptance criteria when built |
+|---|---|---|
+| Audit hash chain + `GET /v1/audit/verify` | 2.4, 4 | A tampered audit row makes `/v1/audit/verify` report `first_bad_seq` |
+| SSE replay with `Last-Event-ID` / `after_seq` | 2.1, 2.4 | A reconnect with `Last-Event-ID: 3` receives only seq ≥ 4. Reconnecting after `done` gets the replay and then `done` |
+| AI insights page + `GET /v1/insights/summary` | 1.1, 2.4 | Insights come from deterministic aggregates (tested), with the LLM summary added on top (fake in tests) |
+| Type-drift check in CI | 2.2 | CI fails if the Pydantic schema changes without regenerating the TS types |

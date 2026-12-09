@@ -12,10 +12,10 @@ Context: the UI needs live server→client streaming; client→server traffic is
 Decision: SSE (not WebSockets). `POST` creates a run and `GET .../events` streams it. sdk-core parses SSE over `fetch` so it can send auth headers.
 Consequences: works through CloudFront/ALB with plain HTTP; heartbeats keep idle streams open; the client owns its reconnect logic.
 
-## ADR-003 – Persisted run events with Last-Event-ID replay
+## ADR-003 – Persisted run events; snapshot re-sync now, Last-Event-ID replay later
 Context: approval waits can last minutes and connections drop.
-Decision: every event is stored in `run_events` with a gap-free per-run `seq` (= SSE `id`). Reconnects replay `seq > Last-Event-ID`, then stream live. The stream stays open during approval waits.
-Consequences: reconnects are lossless and the run is independent of the HTTP connection; this costs one DB write per event.
+Decision: every event is stored in `run_events` with a gap-free per-run `seq` (= SSE `id`). The stream stays open during approval waits. MVP reconnect: reopen the stream and buffer, load the snapshot (with `last_seq`), then apply events with `seq > last_seq`. Stretch (ADR-014): the server replays `seq > Last-Event-ID`.
+Consequences: reconnects lose no events in either version, and the run is independent of the HTTP connection. This costs one DB write per event. Replay is an additive change because `seq` already exists.
 
 ## ADR-004 – Single-instance in-process event bus
 Context: live tailing needs pub/sub between the orchestrator and SSE handlers.
@@ -34,8 +34,8 @@ Consequences: identity and idempotency cannot be forged through the conversation
 
 ## ADR-007 – Pydantic is the contract source; TS types are generated
 Context: Python and TypeScript must agree on the event and tool shapes.
-Decision: the Pydantic models are the source of truth; their JSON Schema generates the sdk-core types; CI fails on drift.
-Consequences: one definition per contract; regeneration becomes a build step.
+Decision: the Pydantic models are the source of truth; a script turns their JSON Schema into the sdk-core types. A CI check that fails on drift is Stretch (ADR-014).
+Consequences: one definition per contract. Until the CI check exists, regenerating the types is a PR-checklist item.
 
 ## ADR-008 – SQLite per service, ephemeral on AWS
 Context: this is a demo, and cost and simplicity matter more than durability.
@@ -66,3 +66,8 @@ Consequences: services are pinned to one task (ADR-004/008). A spike after Phase
 Context: roles must be real, but signup is out of scope.
 Decision: `POST /v1/auth/demo-token` issues short-lived HS256 JWTs for vera.viewer, sam.support, maya.manager and noa.manager. Two managers make four-eyes approval of a manager's own refund possible. The signing key comes from env.
 Consequences: the Guard reads the role from verified claims and never from the chat. The personas are public, so four-eyes is enforced per identity, not per human; the README says so. There is no user management.
+
+## ADR-014 – MVP first; four items deferred to Stretch
+Context: the goal is a working end-to-end version as early as possible, and four designed features add work without changing the core story (agent + Guard + approval).
+Decision: the audit hash chain + `/v1/audit/verify`, SSE replay with `Last-Event-ID`, the AI insights page, and the CI type-drift check are Stretch. They are built only after the Phase 6 E2E flow passes.
+Consequences: the MVP keeps append-only triggers on the audit table, persists `seq`, and re-syncs from the run snapshot, so each Stretch item is an additive change. The README claims only what is built.
