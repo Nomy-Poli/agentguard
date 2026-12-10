@@ -182,6 +182,22 @@ from the public `demo-token` endpoint, so the four-eyes rule is enforced per *id
 *human*. The approval mechanism is real; on the live demo, the separation between people is not.
 The README must say this.
 
+### 1.6 Configuration (environment variables)
+
+All configuration comes from env. Local values live in `.env` (gitignored). On AWS, secrets
+come from Secrets Manager.
+
+| Variable | Used by | Secret | Purpose | From phase |
+|---|---|---|---|---|
+| `LLM_PROVIDER` | agent-api | no | `openai`, `gemini` or `fake` | 2 |
+| `LLM_MODEL` | agent-api | no | Model name for the chosen provider | 2 |
+| `OPENAI_API_KEY` | agent-api | **yes** | OpenAI key. Not needed with `fake` | 2 |
+| `GEMINI_API_KEY` | agent-api | **yes** | Gemini key, only for `gemini` | 7 |
+| `JWT_SECRET` | agent-api | **yes** | HS256 signing key for the demo JWTs (ADR-013) | 2 |
+| `MCP_ERP_URL` | agent-api | no | URL of the mcp-erp server | 2 |
+| `MCP_SERVICE_TOKEN` | agent-api, mcp-erp | **yes** | Service token agent-api presents to mcp-erp (ADR-009) | 2 |
+| `CORS_ALLOWED_ORIGINS` | agent-api | no | Comma-separated origins that may call the API | 5 |
+
 ---
 
 ## 2. SSE event contract

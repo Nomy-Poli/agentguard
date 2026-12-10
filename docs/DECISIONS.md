@@ -71,3 +71,13 @@ Consequences: the Guard reads the role from verified claims and never from the c
 Context: the goal is a working end-to-end version as early as possible, and four designed features add work without changing the core story (agent + Guard + approval).
 Decision: the audit hash chain + `/v1/audit/verify`, SSE replay with `Last-Event-ID`, the AI insights page, and the CI type-drift check are Stretch. They are built only after the Phase 6 E2E flow passes.
 Consequences: the MVP keeps append-only triggers on the audit table, persists `seq`, and re-syncs from the run snapshot, so each Stretch item is an additive change. The README claims only what is built.
+
+## ADR-015 – Separate uv projects; CI runs verify.sh
+Context: two Python apps that share no code, and checks that must be the same locally and in CI.
+Decision: each app has its own `pyproject.toml`, `uv.lock` and `.venv` (no uv workspace). CI is one job that calls `scripts/verify.sh`.
+Consequences: the apps build into independent Docker images, and the local gate and CI cannot drift. The cost is about 30 lines of duplicated tool config, and a serial CI job.
+
+## ADR-016 – Environment variable names are part of the contract
+Context: agent-api and mcp-erp share configuration (for example the service token), and ARCHITECTURE.md did not name all of it.
+Decision: ARCHITECTURE.md section 1.6 lists every variable known so far; `JWT_SECRET`, `MCP_ERP_URL`, `MCP_SERVICE_TOKEN` and `CORS_ALLOWED_ORIGINS` are added.
+Consequences: code, Docker Compose and CDK use the same names. A new variable is added to section 1.6 first.

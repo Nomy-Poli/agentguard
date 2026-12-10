@@ -1,12 +1,17 @@
 # Progress (session handoff – update at the end of every session)
 
 ## Current phase
-Phase 0 – Repo scaffolding (architecture approved, scaffolding not started)
+Phase 0 – Repo scaffolding (built and verified locally; first CI run needs an approved push)
 
 ## Done
 - AGENTS.md, CLAUDE.md, subagents, settings, verify script.
 - Kickoff: `docs/ARCHITECTURE.md` (components, SSE contract, Guard policy, audit, ERP model,
   MCP tools, phases 0–7), ADR-001…014 in `docs/DECISIONS.md`.
+- Phase 0 scaffolding: uv projects `apps/mcp-erp` and `apps/agent-api` (ruff, mypy strict, pytest);
+  pnpm packages `sdk-core`, `sdk-react`, `widget` (TS strict, ESLint, Prettier, Vitest);
+  `scripts/verify.sh` extended; CI workflow; ADR-015 and ADR-016. Only placeholder code and tests.
+- Versions: uv 0.13.13, Python 3.12, pnpm 12.26.0, Node 24 in CI (`.nvmrc`), TypeScript 6.0
+  (typescript-eslint does not support 7 yet). Exact versions are in the lockfiles.
 
 ## Decisions (all confirmed by the developer)
 - Every refund needs manager approval; above 5,000 ILS is denied outright; four-eyes.
@@ -25,12 +30,8 @@ Phase 0 – Repo scaffolding (architecture approved, scaffolding not started)
   AI insights page, CI type-drift check. See ARCHITECTURE.md §7.2.
 
 ## Next
-- Phase 0, step 1: propose a scaffolding plan (pnpm workspace, uv project per app, ruff/mypy/pytest,
-  ESLint/Vitest, `.env.example`, CI workflow) and wait for approval.
-- Environment: `python` is not on PATH on this machine (only the Microsoft Store alias). Install
-  `uv` and use `uv python install 3.12` as the first Phase 0 step.
-- Extend `scripts/verify.sh` with mypy, `ruff format --check` and `pnpm -r lint`.
-  Today it passes trivially because no projects exist yet.
+- Push a branch and open a PR (needs approval in chat), and check that CI is green on the PR.
+- Phase 1 – Mock ERP + MCP: propose a plan and wait for approval.
 - README note: the Stop hook needs Git Bash on PATH on Windows.
 
 ## Open questions

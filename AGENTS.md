@@ -32,8 +32,10 @@ actions, prompt-injection detection, and an audit log.
   Secrets Manager; CloudWatch. Do NOT use AWS App Runner (closed to new customers).
 
 ## Commands (keep updated)
-- Python: `uv sync` · `uv run pytest` · `uv run ruff check . --fix` · `uv run ruff format .`
-- TS: `pnpm install` · `pnpm -r build` · `pnpm -r test` · `pnpm -r lint` · `pnpm -r typecheck`
+- Python (run inside `apps/mcp-erp` or `apps/agent-api`): `uv sync` · `uv run pytest` ·
+  `uv run mypy .` · `uv run ruff check . --fix` · `uv run ruff format .`
+- TS: `pnpm install` · `pnpm -r build` · `pnpm -r test` · `pnpm -r lint` · `pnpm -r typecheck` ·
+  `pnpm -r format` · `pnpm format:check`
 - E2E: `pnpm e2e` · Local stack: `docker compose up --build`
 - Full verification: `bash scripts/verify.sh`
 
