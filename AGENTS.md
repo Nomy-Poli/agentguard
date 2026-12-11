@@ -8,6 +8,14 @@ and acts on ERP / e-commerce data (orders, inventory, customers, refunds). A **G
 sits between the agent and its tools: role-based permissions, human approval for risky
 actions, prompt-injection detection, and an audit log.
 
+### Definition of done
+- Runs locally with one command (`docker compose up`).
+- Live demo on AWS.
+- Every claim in the README is implemented and covered by a test.
+
+### Out of scope
+- Real ERP integration (mock only), real payments, multi-tenancy, user signup.
+
 ## Architecture (monorepo)
 - `apps/mcp-erp/`      Python – MCP server + mock ERP (SQLite, seeded data)
 - `apps/agent-api/`    Python – FastAPI agent backend (tool-calling loop, SSE, Guard, audit)
@@ -38,6 +46,13 @@ actions, prompt-injection detection, and an audit log.
   `pnpm -r format` · `pnpm format:check`
 - E2E: `pnpm e2e` · Local stack: `docker compose up --build`
 - Full verification: `bash scripts/verify.sh`
+
+## Coding conventions
+- Clear, readable code over clever code: short functions, explicit names, no clever one-liners.
+- Python: ruff defaults, type hints everywhere, no wildcard imports, docstrings on public functions.
+- TypeScript: strict mode, no `any`, named exports, small components.
+- Tests live next to the code they test (`tests/` per app/package).
+- Error messages should help the user, not leak internals.
 
 ## Safety rules (Draft-Only, human in the loop)
 - Plan first. At the start of every phase, propose a plan and wait for approval.
