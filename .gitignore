@@ -6,10 +6,13 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 *.db
+*.db-wal
+*.db-shm
 
 # Node
 node_modules/
 dist/
+*.tsbuildinfo
 .vite/
 coverage/
 playwright-report/
@@ -28,6 +31,9 @@ cdk.out/
 Thumbs.db
 .idea/
 .vscode/
+
+# Private local notes (never commit)
+.private/
 
 # Claude Code local settings
 .claude/settings.local.json
